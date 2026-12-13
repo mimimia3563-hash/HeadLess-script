@@ -325,6 +325,9 @@ showPage("Players")
 --// Mobile / any-screen fit: scale the panel down so it never goes off screen
 local baseScale = 1
 local isOpen = true
+-- Phones start smaller so there is room to drag the panel around the screen
+local userScale = (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) and 0.7 or 1
+local DEFAULT_SCALE = userScale
 
 local function clampToScreen()
 	local vp = gui.AbsoluteSize
@@ -336,17 +339,170 @@ local function clampToScreen()
 	)
 end
 
-local function updateScale()
+-- Final scale = your chosen size, but never bigger than what fits on screen
+local function computeBase()
 	local vp = gui.AbsoluteSize
-	baseScale = math.clamp(math.min((vp.X - 16) / PANEL_W, (vp.Y - 16) / PANEL_H), 0.5, 1)
+	local fit = math.min((vp.X - 16) / PANEL_W, (vp.Y - 16) / PANEL_H)
+	return math.clamp(math.min(userScale, fit), 0.3, 1)
+end
+
+local function updateScale()
+	baseScale = computeBase()
 	if isOpen then
 		mainScale.Scale = baseScale
 	end
 	clampToScreen()
 end
 
+local function applyUserScale(value)
+	userScale = value
+	baseScale = computeBase()
+	if isOpen then
+		local t = tween(mainScale, 0.2, { Scale = baseScale })
+		t.Completed:Connect(clampToScreen)
+	end
+end
+
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateScale)
 updateScale()
+
+--// Config page (size + transparency + reset)
+local configPage = createPage("Config")
+
+local configList = create("ScrollingFrame", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 4,
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, configPage)
+padding(configList, 4)
+create("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, configList)
+
+local function makeSlider(parent, title, minV, maxV, startV, order, format, onChange, onRelease)
+	local holder = create("Frame", {
+		Size = UDim2.new(1, -4, 0, 58),
+		BackgroundColor3 = THEME.Sidebar,
+		BorderSizePixel = 0,
+		LayoutOrder = order,
+	}, parent)
+	corner(holder, 8)
+
+	local label = create("TextLabel", {
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		TextColor3 = THEME.Text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Position = UDim2.fromOffset(10, 6),
+		Size = UDim2.new(1, -20, 0, 18),
+	}, holder)
+
+	-- big invisible hit area so it is easy to grab with a thumb
+	local hit = create("TextButton", {
+		Text = "",
+		AutoButtonColor = false,
+		BackgroundTransparency = 1,
+		Position = UDim2.new(0, 10, 0, 28),
+		Size = UDim2.new(1, -20, 0, 26),
+	}, holder)
+
+	local track = create("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.fromScale(0, 0.5),
+		Size = UDim2.new(1, 0, 0, 6),
+		BackgroundColor3 = THEME.Button,
+		BorderSizePixel = 0,
+	}, hit)
+	corner(track, 3)
+
+	local fill = create("Frame", {
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = THEME.Accent,
+		BorderSizePixel = 0,
+	}, track)
+	corner(fill, 3)
+
+	local knob = create("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(18, 18),
+		Position = UDim2.fromScale(0, 0.5),
+		BackgroundColor3 = THEME.Text,
+		BorderSizePixel = 0,
+	}, track)
+	corner(knob, 9)
+
+	local value = startV
+	local function set(v)
+		value = math.clamp(v, minV, maxV)
+		local a = (value - minV) / (maxV - minV)
+		fill.Size = UDim2.fromScale(a, 1)
+		knob.Position = UDim2.fromScale(a, 0.5)
+		label.Text = title .. ": " .. format(value)
+	end
+	set(startV)
+
+	local active = false
+	local function fromInput(input)
+		local a = math.clamp((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+		set(minV + a * (maxV - minV))
+		if onChange then onChange(value) end
+	end
+
+	hit.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			active = true
+			tween(knob, 0.12, { Size = UDim2.fromOffset(24, 24) }, Enum.EasingStyle.Back)
+			fromInput(input)
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if active and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			fromInput(input)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if active and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+			active = false
+			tween(knob, 0.15, { Size = UDim2.fromOffset(18, 18) }, Enum.EasingStyle.Back)
+			if onRelease then onRelease(value) end
+		end
+	end)
+
+	return set
+end
+
+-- Size: label updates live, the panel resizes when you let go (so it doesn't jump under your finger)
+local setSizeSlider = makeSlider(configList, "Size", 0.4, 1, userScale, 1,
+	function(v) return math.floor(v * 100 + 0.5) .. "%" end,
+	nil,
+	function(v) applyUserScale(v) end
+)
+
+local function setPanelTransparency(v)
+	main.BackgroundTransparency = v
+	titlebar.BackgroundTransparency = v
+	sidebar.BackgroundTransparency = v
+end
+
+local setOpacitySlider = makeSlider(configList, "Transparency", 0, 0.6, 0, 2,
+	function(v) return math.floor(v / 0.6 * 100 + 0.5) .. "%" end,
+	setPanelTransparency
+)
+
+local resetBtn = makeButton("Reset Settings & Position", configList, function()
+	setSizeSlider(DEFAULT_SCALE)
+	applyUserScale(DEFAULT_SCALE)
+	setOpacitySlider(0)
+	setPanelTransparency(0)
+	main.Position = UDim2.fromScale(0.5, 0.5)
+	task.defer(clampToScreen)
+end)
+resetBtn.Size = UDim2.new(1, -4, 0, 40)
+resetBtn.LayoutOrder = 3
+
+addTab("Config", 4)
 
 --// Open / close with animation
 local toggleBtn -- defined below
