@@ -1,6 +1,7 @@
--- Emotsie Panel (UI only) v2
+-- Emotsie Panel v3 (emotes only)
 -- Put this LocalScript in StarterPlayer > StarterPlayerScripts
 -- PC: toggle with RightShift | Mobile: tap the floating "E" button
+-- Uses Roblox's built-in emotes, so your character must be R15 (Game Settings > Avatar > R15)
 
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
@@ -9,20 +10,34 @@ local TweenService = game:GetService("TweenService")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
---// Config
-local PANEL_W, PANEL_H = 460, 320
+--// Config (edit these)
+local PANEL_W, PANEL_H = 340, 290
 local TITLEBAR_H = 38
+local MOBILE_SCALE = 0.8 -- panel size on phones (0.4 - 1)
+
+-- { button text, built-in emote name (or false), custom animation ID (optional) }
+local EMOTES = {
+	{ "Wave", "wave" },
+	{ "Point", "point" },
+	{ "Cheer", "cheer" },
+	{ "Laugh", "laugh" },
+	{ "Dance", "dance" },
+	{ "Dance 2", "dance2" },
+	{ "Dance 3", "dance3" },
+	{ "Custom Emote", false, 79647016447499 }, -- rename the text to whatever you want
+}
 
 --// Theme
 local THEME = {
 	Background = Color3.fromRGB(24, 24, 32),
 	Titlebar = Color3.fromRGB(34, 34, 46),
-	Sidebar = Color3.fromRGB(30, 30, 40),
 	Button = Color3.fromRGB(48, 48, 64),
 	ButtonHover = Color3.fromRGB(66, 66, 90),
 	Accent = Color3.fromRGB(170, 110, 255),
 	Text = Color3.fromRGB(235, 235, 245),
 	SubText = Color3.fromRGB(150, 150, 170),
+	Good = Color3.fromRGB(120, 220, 150),
+	Bad = Color3.fromRGB(255, 120, 130),
 }
 
 --// Helpers
@@ -54,7 +69,7 @@ local function padding(parent, amount)
 	}, parent)
 end
 
--- Hover grow, press squish, bouncy release, accent outline glow (works for mouse + touch)
+-- Hover grow, press squish, bouncy release, accent outline glow (mouse + touch)
 local function animateButton(btn)
 	local scale = create("UIScale", { Scale = 1 }, btn)
 	local stroke = create("UIStroke", {
@@ -138,7 +153,6 @@ create("TextLabel", {
 	Size = UDim2.new(1, -100, 1, 0),
 }, titlebar)
 
--- Bigger touch targets for mobile
 local closeBtn = makeButton("X", titlebar)
 closeBtn.Size = UDim2.fromOffset(32, 28)
 closeBtn.Position = UDim2.new(1, -40, 0.5, -14)
@@ -147,187 +161,184 @@ local minBtn = makeButton("-", titlebar)
 minBtn.Size = UDim2.fromOffset(32, 28)
 minBtn.Position = UDim2.new(1, -78, 0.5, -14)
 
---// Body (sidebar + content)
+--// Body
 local body = create("Frame", {
 	Name = "Body",
 	Position = UDim2.fromOffset(0, TITLEBAR_H),
 	Size = UDim2.new(1, 0, 1, -TITLEBAR_H),
 	BackgroundTransparency = 1,
 }, main)
+padding(body, 10)
 
-local sidebar = create("Frame", {
-	Name = "Sidebar",
-	Size = UDim2.new(0, 110, 1, 0),
-	BackgroundColor3 = THEME.Sidebar,
-	BorderSizePixel = 0,
-}, body)
-padding(sidebar, 8)
-create("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, sidebar)
-
-local content = create("Frame", {
-	Name = "Content",
-	Position = UDim2.fromOffset(110, 0),
-	Size = UDim2.new(1, -110, 1, 0),
-	BackgroundTransparency = 1,
-	ClipsDescendants = true,
-}, body)
-padding(content, 10)
-
---// Pages
-local pages = {}
-local tabButtons = {}
-
-local function createPage(name)
-	local page = create("Frame", {
-		Name = name,
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		Visible = false,
-	}, content)
-	pages[name] = page
-	return page
-end
-
-local function showPage(name)
-	for pageName, page in pairs(pages) do
-		if pageName == name then
-			page.Position = UDim2.fromOffset(16, 0) -- slide-in animation
-			page.Visible = true
-			tween(page, 0.25, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Quint)
-		else
-			page.Visible = false
-		end
-	end
-	for tabName, btn in pairs(tabButtons) do
-		tween(btn, 0.15, { TextColor3 = (tabName == name) and THEME.Accent or THEME.Text })
-	end
-end
-
-local function addTab(name, order)
-	local btn = makeButton(name, sidebar, function()
-		showPage(name)
-	end)
-	btn.Size = UDim2.new(1, 0, 0, 36)
-	btn.LayoutOrder = order
-	tabButtons[name] = btn
-end
-
---// Selected player state
-local selectedPlayer = nil
-
---// Players page
-local playersPage = createPage("Players")
-
-local selectedLabel = create("TextLabel", {
-	Text = "Selected: none",
+local statusLabel = create("TextLabel", {
+	Text = "Pick an emote",
 	Font = Enum.Font.Gotham,
 	TextSize = 13,
 	TextColor3 = THEME.SubText,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	BackgroundTransparency = 1,
 	Size = UDim2.new(1, 0, 0, 20),
-}, playersPage)
+}, body)
 
-local playerList = create("ScrollingFrame", {
-	Position = UDim2.fromOffset(0, 26),
-	Size = UDim2.new(1, 0, 1, -26),
-	BackgroundColor3 = THEME.Sidebar,
-	BorderSizePixel = 0,
-	ScrollBarThickness = 4,
-	CanvasSize = UDim2.new(),
-	AutomaticCanvasSize = Enum.AutomaticSize.Y,
-}, playersPage)
-corner(playerList, 8)
-padding(playerList, 6)
-create("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.Name }, playerList)
-
-local function refreshPlayers()
-	for _, child in ipairs(playerList:GetChildren()) do
-		if child:IsA("TextButton") then
-			child:Destroy()
-		end
-	end
-	if selectedPlayer and not selectedPlayer.Parent then
-		selectedPlayer = nil
-		selectedLabel.Text = "Selected: none"
-	end
-	for _, plr in ipairs(Players:GetPlayers()) do
-		local row = makeButton(plr.DisplayName .. "  (@" .. plr.Name .. ")", playerList, function()
-			selectedPlayer = plr
-			selectedLabel.Text = "Selected: " .. plr.Name
-		end)
-		row.Name = plr.Name
-		row.Size = UDim2.new(1, -4, 0, 34)
-		row.TextXAlignment = Enum.TextXAlignment.Left
-		row.TextTruncate = Enum.TextTruncate.AtEnd
-		padding(row, 0).PaddingLeft = UDim.new(0, 8)
-	end
+local function setStatus(text, color)
+	statusLabel.Text = text
+	statusLabel.TextColor3 = color or THEME.SubText
 end
 
-Players.PlayerAdded:Connect(refreshPlayers)
-Players.PlayerRemoving:Connect(function()
-	task.defer(refreshPlayers)
-end)
-refreshPlayers()
-
---// Emotes page
-local emotesPage = createPage("Emotes")
-
 local emoteGrid = create("ScrollingFrame", {
-	Size = UDim2.fromScale(1, 1),
+	Position = UDim2.fromOffset(0, 26),
+	Size = UDim2.new(1, 0, 1, -26),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	ScrollBarThickness = 4,
 	CanvasSize = UDim2.new(),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
-}, emotesPage)
+}, body)
 padding(emoteGrid, 4)
 create("UIGridLayout", {
-	CellSize = UDim2.new(0.5, -8, 0, 40),
+	CellSize = UDim2.new(1 / 3, -6, 0, 42),
 	CellPadding = UDim2.fromOffset(8, 8),
 	SortOrder = Enum.SortOrder.LayoutOrder,
 }, emoteGrid)
 
-for _, emoteName in ipairs({ "Wave", "Dance", "Laugh", "Cheer", "Point", "Sit" }) do
-	makeButton(emoteName, emoteGrid, function()
-		print("[Emotsie] Emote clicked:", emoteName) -- hook up logic here later
+--// Emote logic
+local function getHumanoid()
+	local char = player.Character
+	return char and char:FindFirstChildOfClass("Humanoid")
+end
+
+local currentTrack -- custom animation currently playing
+
+local function playAnimation(label, animId)
+	local hum = getHumanoid()
+	if not hum or hum.Health <= 0 then
+		setStatus("No character found", THEME.Bad)
+		return
+	end
+	local animator = hum:FindFirstChildOfClass("Animator")
+	if not animator then
+		setStatus("No animator found", THEME.Bad)
+		return
+	end
+
+	if currentTrack then
+		currentTrack:Stop(0.15)
+		currentTrack = nil
+	end
+
+	local anim = Instance.new("Animation")
+	anim.AnimationId = "rbxassetid://" .. tostring(animId)
+
+	local ok, track = pcall(function()
+		return animator:LoadAnimation(anim)
+	end)
+	if not ok or not track then
+		setStatus("Couldn't load " .. label, THEME.Bad)
+		return
+	end
+
+	track.Priority = Enum.AnimationPriority.Action
+	track:Play(0.15)
+	currentTrack = track
+	setStatus("Loading: " .. label .. "...", THEME.SubText)
+
+	-- If the animation can't be used in this game, its Length stays 0
+	task.spawn(function()
+		local waited = 0
+		while track.Length == 0 and waited < 3 do
+			waited += task.wait(0.1)
+		end
+		if currentTrack ~= track then return end
+		if track.Length > 0 then
+			setStatus("Playing: " .. label, THEME.Good)
+		else
+			setStatus(label .. " failed to load (check ID / ownership)", THEME.Bad)
+		end
 	end)
 end
 
---// Server page
-local serverPage = createPage("Server")
+local function playEmote(label, emoteName)
+	local hum = getHumanoid()
+	if not hum or hum.Health <= 0 then
+		setStatus("No character found", THEME.Bad)
+		return
+	end
+	if currentTrack then
+		currentTrack:Stop(0.15)
+		currentTrack = nil
+	end
+	if hum.RigType ~= Enum.HumanoidRigType.R15 then
+		setStatus("Emotes need an R15 character", THEME.Bad)
+		return
+	end
 
-local serverList = create("ScrollingFrame", {
-	Size = UDim2.fromScale(1, 1),
-	BackgroundTransparency = 1,
-	BorderSizePixel = 0,
-	ScrollBarThickness = 4,
-	CanvasSize = UDim2.new(),
-	AutomaticCanvasSize = Enum.AutomaticSize.Y,
-}, serverPage)
-padding(serverList, 4)
-create("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, serverList)
-
-for i, action in ipairs({ "Announce", "Kick Selected", "Teleport To Selected", "Reset Character" }) do
-	local btn = makeButton(action, serverList, function()
-		print("[Emotsie] Action clicked:", action, "| Target:", selectedPlayer and selectedPlayer.Name or "none")
+	local ok, played = pcall(function()
+		return hum:PlayEmote(emoteName)
 	end)
-	btn.Size = UDim2.new(1, -4, 0, 40)
+
+	if ok and played then
+		setStatus("Playing: " .. label, THEME.Good)
+	else
+		setStatus("Couldn't play " .. label .. " (stand still & try again)", THEME.Bad)
+	end
+end
+
+local function stopEmote()
+	if currentTrack then
+		currentTrack:Stop(0.2)
+		currentTrack = nil
+	end
+	local hum = getHumanoid()
+	local animator = hum and hum:FindFirstChildOfClass("Animator")
+	if not animator then return end
+	-- Emotes play at Action priority; walking/idle use lower priorities
+	local actionPriorities = {
+		[Enum.AnimationPriority.Action] = true,
+		[Enum.AnimationPriority.Action2] = true,
+		[Enum.AnimationPriority.Action3] = true,
+		[Enum.AnimationPriority.Action4] = true,
+	}
+	for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+		if actionPriorities[track.Priority] then
+			track:Stop(0.2)
+		end
+	end
+	setStatus("Stopped", THEME.SubText)
+end
+
+local function toggleSit()
+	local hum = getHumanoid()
+	if not hum or hum.Health <= 0 then
+		setStatus("No character found", THEME.Bad)
+		return
+	end
+	hum.Sit = not hum.Sit
+	setStatus(hum.Sit and "Sitting" or "Standing up", THEME.Good)
+end
+
+for i, data in ipairs(EMOTES) do
+	local label, emoteName, animId = data[1], data[2], data[3]
+	local btn = makeButton(label, emoteGrid, function()
+		if animId then
+			playAnimation(label, animId)
+		else
+			playEmote(label, emoteName)
+		end
+	end)
 	btn.LayoutOrder = i
 end
 
---// Tabs
-addTab("Players", 1)
-addTab("Emotes", 2)
-addTab("Server", 3)
-showPage("Players")
+local sitBtn = makeButton("Sit", emoteGrid, toggleSit)
+sitBtn.LayoutOrder = #EMOTES + 1
 
---// Mobile / any-screen fit: scale the panel down so it never goes off screen
-local baseScale = 1
+local stopBtn = makeButton("Stop", emoteGrid, stopEmote)
+stopBtn.LayoutOrder = #EMOTES + 2
+stopBtn.TextColor3 = THEME.Bad
+
+--// Mobile / any-screen fit
 local isOpen = true
--- Phones start smaller so there is room to drag the panel around the screen
-local userScale = (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) and 0.7 or 1
-local DEFAULT_SCALE = userScale
+local baseScale = 1
+local userScale = (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) and MOBILE_SCALE or 1
 
 local function clampToScreen()
 	local vp = gui.AbsoluteSize
@@ -339,7 +350,6 @@ local function clampToScreen()
 	)
 end
 
--- Final scale = your chosen size, but never bigger than what fits on screen
 local function computeBase()
 	local vp = gui.AbsoluteSize
 	local fit = math.min((vp.X - 16) / PANEL_W, (vp.Y - 16) / PANEL_H)
@@ -354,158 +364,11 @@ local function updateScale()
 	clampToScreen()
 end
 
-local function applyUserScale(value)
-	userScale = value
-	baseScale = computeBase()
-	if isOpen then
-		local t = tween(mainScale, 0.2, { Scale = baseScale })
-		t.Completed:Connect(clampToScreen)
-	end
-end
-
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateScale)
 updateScale()
 
---// Config page (size + transparency + reset)
-local configPage = createPage("Config")
-
-local configList = create("ScrollingFrame", {
-	Size = UDim2.fromScale(1, 1),
-	BackgroundTransparency = 1,
-	BorderSizePixel = 0,
-	ScrollBarThickness = 4,
-	CanvasSize = UDim2.new(),
-	AutomaticCanvasSize = Enum.AutomaticSize.Y,
-}, configPage)
-padding(configList, 4)
-create("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, configList)
-
-local function makeSlider(parent, title, minV, maxV, startV, order, format, onChange, onRelease)
-	local holder = create("Frame", {
-		Size = UDim2.new(1, -4, 0, 58),
-		BackgroundColor3 = THEME.Sidebar,
-		BorderSizePixel = 0,
-		LayoutOrder = order,
-	}, parent)
-	corner(holder, 8)
-
-	local label = create("TextLabel", {
-		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamMedium,
-		TextSize = 13,
-		TextColor3 = THEME.Text,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		Position = UDim2.fromOffset(10, 6),
-		Size = UDim2.new(1, -20, 0, 18),
-	}, holder)
-
-	-- big invisible hit area so it is easy to grab with a thumb
-	local hit = create("TextButton", {
-		Text = "",
-		AutoButtonColor = false,
-		BackgroundTransparency = 1,
-		Position = UDim2.new(0, 10, 0, 28),
-		Size = UDim2.new(1, -20, 0, 26),
-	}, holder)
-
-	local track = create("Frame", {
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.fromScale(0, 0.5),
-		Size = UDim2.new(1, 0, 0, 6),
-		BackgroundColor3 = THEME.Button,
-		BorderSizePixel = 0,
-	}, hit)
-	corner(track, 3)
-
-	local fill = create("Frame", {
-		Size = UDim2.fromScale(0, 1),
-		BackgroundColor3 = THEME.Accent,
-		BorderSizePixel = 0,
-	}, track)
-	corner(fill, 3)
-
-	local knob = create("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Size = UDim2.fromOffset(18, 18),
-		Position = UDim2.fromScale(0, 0.5),
-		BackgroundColor3 = THEME.Text,
-		BorderSizePixel = 0,
-	}, track)
-	corner(knob, 9)
-
-	local value = startV
-	local function set(v)
-		value = math.clamp(v, minV, maxV)
-		local a = (value - minV) / (maxV - minV)
-		fill.Size = UDim2.fromScale(a, 1)
-		knob.Position = UDim2.fromScale(a, 0.5)
-		label.Text = title .. ": " .. format(value)
-	end
-	set(startV)
-
-	local active = false
-	local function fromInput(input)
-		local a = math.clamp((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
-		set(minV + a * (maxV - minV))
-		if onChange then onChange(value) end
-	end
-
-	hit.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			active = true
-			tween(knob, 0.12, { Size = UDim2.fromOffset(24, 24) }, Enum.EasingStyle.Back)
-			fromInput(input)
-		end
-	end)
-	UserInputService.InputChanged:Connect(function(input)
-		if active and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-			fromInput(input)
-		end
-	end)
-	UserInputService.InputEnded:Connect(function(input)
-		if active and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-			active = false
-			tween(knob, 0.15, { Size = UDim2.fromOffset(18, 18) }, Enum.EasingStyle.Back)
-			if onRelease then onRelease(value) end
-		end
-	end)
-
-	return set
-end
-
--- Size: label updates live, the panel resizes when you let go (so it doesn't jump under your finger)
-local setSizeSlider = makeSlider(configList, "Size", 0.4, 1, userScale, 1,
-	function(v) return math.floor(v * 100 + 0.5) .. "%" end,
-	nil,
-	function(v) applyUserScale(v) end
-)
-
-local function setPanelTransparency(v)
-	main.BackgroundTransparency = v
-	titlebar.BackgroundTransparency = v
-	sidebar.BackgroundTransparency = v
-end
-
-local setOpacitySlider = makeSlider(configList, "Transparency", 0, 0.6, 0, 2,
-	function(v) return math.floor(v / 0.6 * 100 + 0.5) .. "%" end,
-	setPanelTransparency
-)
-
-local resetBtn = makeButton("Reset Settings & Position", configList, function()
-	setSizeSlider(DEFAULT_SCALE)
-	applyUserScale(DEFAULT_SCALE)
-	setOpacitySlider(0)
-	setPanelTransparency(0)
-	main.Position = UDim2.fromScale(0.5, 0.5)
-	task.defer(clampToScreen)
-end)
-resetBtn.Size = UDim2.new(1, -4, 0, 40)
-resetBtn.LayoutOrder = 3
-
-addTab("Config", 4)
-
 --// Open / close with animation
-local toggleBtn -- defined below
+local toggleBtn
 
 local function setOpen(state)
 	isOpen = state
