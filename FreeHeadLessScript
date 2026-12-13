@@ -1,0 +1,312 @@
+-- Emotsie Panel (UI only)
+-- Put this LocalScript in StarterPlayer > StarterPlayerScripts
+-- Toggle the panel with RightShift
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+--// Theme
+local THEME = {
+	Background = Color3.fromRGB(24, 24, 32),
+	Titlebar = Color3.fromRGB(34, 34, 46),
+	Sidebar = Color3.fromRGB(30, 30, 40),
+	Button = Color3.fromRGB(48, 48, 64),
+	ButtonHover = Color3.fromRGB(66, 66, 90),
+	Accent = Color3.fromRGB(170, 110, 255),
+	Text = Color3.fromRGB(235, 235, 245),
+	SubText = Color3.fromRGB(150, 150, 170),
+}
+
+--// Helpers
+local function create(class, props, parent)
+	local obj = Instance.new(class)
+	for k, v in pairs(props) do
+		obj[k] = v
+	end
+	obj.Parent = parent
+	return obj
+end
+
+local function corner(parent, radius)
+	return create("UICorner", { CornerRadius = UDim.new(0, radius or 8) }, parent)
+end
+
+local function padding(parent, amount)
+	return create("UIPadding", {
+		PaddingTop = UDim.new(0, amount),
+		PaddingBottom = UDim.new(0, amount),
+		PaddingLeft = UDim.new(0, amount),
+		PaddingRight = UDim.new(0, amount),
+	}, parent)
+end
+
+local function makeButton(text, parent, callback)
+	local btn = create("TextButton", {
+		Text = text,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 14,
+		TextColor3 = THEME.Text,
+		BackgroundColor3 = THEME.Button,
+		AutoButtonColor = false,
+	}, parent)
+	corner(btn, 6)
+
+	btn.MouseEnter:Connect(function()
+		TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = THEME.ButtonHover }):Play()
+	end)
+	btn.MouseLeave:Connect(function()
+		TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = THEME.Button }):Play()
+	end)
+	if callback then
+		btn.MouseButton1Click:Connect(callback)
+	end
+	return btn
+end
+
+--// ScreenGui
+local gui = create("ScreenGui", {
+	Name = "EmotsiePanel",
+	ResetOnSpawn = false,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+}, playerGui)
+
+local main = create("Frame", {
+	Name = "Main",
+	Size = UDim2.fromOffset(460, 320),
+	Position = UDim2.fromScale(0.5, 0.5),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	BackgroundColor3 = THEME.Background,
+	BorderSizePixel = 0,
+	ClipsDescendants = true,
+}, gui)
+corner(main, 10)
+create("UIStroke", { Color = THEME.Accent, Thickness = 1.5, Transparency = 0.4 }, main)
+
+--// Title bar
+local titlebar = create("Frame", {
+	Name = "Titlebar",
+	Size = UDim2.new(1, 0, 0, 38),
+	BackgroundColor3 = THEME.Titlebar,
+	BorderSizePixel = 0,
+}, main)
+
+create("TextLabel", {
+	Text = "Emotsie Panel",
+	Font = Enum.Font.GothamBold,
+	TextSize = 16,
+	TextColor3 = THEME.Text,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	BackgroundTransparency = 1,
+	Position = UDim2.fromOffset(14, 0),
+	Size = UDim2.new(1, -90, 1, 0),
+}, titlebar)
+
+local closeBtn = makeButton("X", titlebar, function()
+	gui.Enabled = false
+end)
+closeBtn.Size = UDim2.fromOffset(28, 24)
+closeBtn.Position = UDim2.new(1, -36, 0.5, -12)
+
+local minBtn = makeButton("-", titlebar)
+minBtn.Size = UDim2.fromOffset(28, 24)
+minBtn.Position = UDim2.new(1, -68, 0.5, -12)
+
+--// Body (sidebar + content)
+local body = create("Frame", {
+	Name = "Body",
+	Position = UDim2.fromOffset(0, 38),
+	Size = UDim2.new(1, 0, 1, -38),
+	BackgroundTransparency = 1,
+}, main)
+
+local sidebar = create("Frame", {
+	Name = "Sidebar",
+	Size = UDim2.new(0, 110, 1, 0),
+	BackgroundColor3 = THEME.Sidebar,
+	BorderSizePixel = 0,
+}, body)
+padding(sidebar, 8)
+create("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, sidebar)
+
+local content = create("Frame", {
+	Name = "Content",
+	Position = UDim2.fromOffset(110, 0),
+	Size = UDim2.new(1, -110, 1, 0),
+	BackgroundTransparency = 1,
+}, body)
+padding(content, 10)
+
+--// Pages
+local pages = {}
+local tabButtons = {}
+
+local function createPage(name)
+	local page = create("Frame", {
+		Name = name,
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Visible = false,
+	}, content)
+	pages[name] = page
+	return page
+end
+
+local function showPage(name)
+	for pageName, page in pairs(pages) do
+		page.Visible = (pageName == name)
+	end
+	for tabName, btn in pairs(tabButtons) do
+		btn.TextColor3 = (tabName == name) and THEME.Accent or THEME.Text
+	end
+end
+
+local function addTab(name, order)
+	local btn = makeButton(name, sidebar, function()
+		showPage(name)
+	end)
+	btn.Size = UDim2.new(1, 0, 0, 32)
+	btn.LayoutOrder = order
+	tabButtons[name] = btn
+end
+
+--// Selected player state
+local selectedPlayer = nil
+local selectedLabel
+
+--// Players page
+local playersPage = createPage("Players")
+
+selectedLabel = create("TextLabel", {
+	Text = "Selected: none",
+	Font = Enum.Font.Gotham,
+	TextSize = 13,
+	TextColor3 = THEME.SubText,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, 0, 0, 20),
+}, playersPage)
+
+local playerList = create("ScrollingFrame", {
+	Position = UDim2.fromOffset(0, 26),
+	Size = UDim2.new(1, 0, 1, -26),
+	BackgroundColor3 = THEME.Sidebar,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 4,
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, playersPage)
+corner(playerList, 8)
+padding(playerList, 6)
+create("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.Name }, playerList)
+
+local function refreshPlayers()
+	for _, child in ipairs(playerList:GetChildren()) do
+		if child:IsA("TextButton") then
+			child:Destroy()
+		end
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		local row = makeButton(plr.DisplayName .. "  (@" .. plr.Name .. ")", playerList, function()
+			selectedPlayer = plr
+			selectedLabel.Text = "Selected: " .. plr.Name
+		end)
+		row.Name = plr.Name
+		row.Size = UDim2.new(1, -4, 0, 28)
+		row.TextXAlignment = Enum.TextXAlignment.Left
+		padding(row, 0).PaddingLeft = UDim.new(0, 8)
+	end
+end
+
+Players.PlayerAdded:Connect(refreshPlayers)
+Players.PlayerRemoving:Connect(function()
+	task.defer(refreshPlayers)
+end)
+refreshPlayers()
+
+--// Emotes page
+local emotesPage = createPage("Emotes")
+
+local emoteGrid = create("Frame", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+}, emotesPage)
+create("UIGridLayout", {
+	CellSize = UDim2.fromOffset(98, 40),
+	CellPadding = UDim2.fromOffset(8, 8),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, emoteGrid)
+
+local emoteNames = { "Wave", "Dance", "Laugh", "Cheer", "Point", "Sit" }
+for _, emoteName in ipairs(emoteNames) do
+	makeButton(emoteName, emoteGrid, function()
+		print("[Emotsie] Emote clicked:", emoteName) -- hook up logic here later
+	end)
+end
+
+--// Server page
+local serverPage = createPage("Server")
+
+create("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, serverPage)
+
+local serverActions = { "Announce", "Kick Selected", "Teleport To Selected", "Reset Character" }
+for i, action in ipairs(serverActions) do
+	local btn = makeButton(action, serverPage, function()
+		print("[Emotsie] Action clicked:", action, "| Target:", selectedPlayer and selectedPlayer.Name or "none")
+	end)
+	btn.Size = UDim2.new(1, 0, 0, 36)
+	btn.LayoutOrder = i
+end
+
+--// Tabs
+addTab("Players", 1)
+addTab("Emotes", 2)
+addTab("Server", 3)
+showPage("Players")
+
+--// Minimize
+local minimized = false
+minBtn.MouseButton1Click:Connect(function()
+	minimized = not minimized
+	body.Visible = not minimized
+	TweenService:Create(main, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {
+		Size = minimized and UDim2.fromOffset(460, 38) or UDim2.fromOffset(460, 320),
+	}):Play()
+end)
+
+--// Dragging
+local dragging, dragStart, startPos
+
+titlebar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = main.Position
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+			end
+		end)
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStart
+		main.Position = UDim2.new(
+			startPos.X.Scale, startPos.X.Offset + delta.X,
+			startPos.Y.Scale, startPos.Y.Offset + delta.Y
+		)
+	end
+end)
+
+--// Toggle with RightShift
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then return end
+	if input.KeyCode == Enum.KeyCode.RightShift then
+		gui.Enabled = not gui.Enabled
+	end
+end)
